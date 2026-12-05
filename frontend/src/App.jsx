@@ -34,6 +34,7 @@ function Layout() {
   const navigate = useNavigate();
   const [batchName, setBatchName] = useState('');
   const [chatUnread, setChatUnread] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
 
   useEffect(() => {
     if (!user.batch_id) {
@@ -74,7 +75,18 @@ function Layout() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${navOpen ? ' nav-open' : ''}`}>
+      <div className="mobile-topbar">
+        <span className="logo-mark">LS</span>
+        <span className="logo-name">Labstore</span>
+        <button
+          className="topbar-btn"
+          aria-label="Toggle menu"
+          onClick={() => setNavOpen((o) => !o)}
+        >
+          {navOpen ? '✕' : '☰'}
+        </button>
+      </div>
       <aside className="sidebar">
         <div className="logo">
           <span className="logo-mark">LS</span>
@@ -91,7 +103,7 @@ function Layout() {
           <span className="badge badge-green">Active</span>
         </div>
 
-        <nav className="nav">
+        <nav className="nav" onClick={() => setNavOpen(false)}>
           {NAV.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end}>
               <span className="nav-icon">{item.icon}</span>

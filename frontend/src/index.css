@@ -321,8 +321,30 @@ p { margin: 0; }
   .progress-panel { padding: 0; width: 100%; }
   .progress-panel:first-child { border-right: none; border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 20px; }
 }
+/* mobile top bar — hidden on tablet/desktop */
+.mobile-topbar { display: none; }
+
 @media (max-width: 640px) {
   .app-shell { flex-direction: column; }
-  .sidebar { width: 100%; flex: none; height: auto; position: static; }
+  .mobile-topbar {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--dark); color: #fff;
+    padding: 10px 14px; position: sticky; top: 0; z-index: 40;
+  }
+  .mobile-topbar .logo-name { font-size: 16px; }
+  .topbar-btn {
+    margin-left: auto; background: #292524; color: #fff; border: 1px solid #44403c;
+    border-radius: 10px; width: 40px; height: 40px; font-size: 19px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  /* sidebar becomes a collapsible menu under the top bar */
+  .sidebar { display: none; width: 100%; flex: none; height: auto; position: static; }
+  .app-shell.nav-open .sidebar { display: flex; }
+  .sidebar .logo { display: none; }
   .sidebar-foot { margin-top: 16px; }
+  .main { padding: 16px 12px 40px; }
+  /* post header rows must wrap instead of overflowing */
+  .spread { flex-wrap: wrap; }
+  .spread .flex { min-width: 0; }
+  .privacy-grid { grid-template-columns: 1fr 130px; }
 }
