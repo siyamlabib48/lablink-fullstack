@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const { requireAuth, requireApproved, notFound, errorHandler } = require('./middleware');
@@ -34,6 +36,20 @@ app.use('/api/friends', ...guard, require('./routes/friends'));
 app.use('/api/progress', ...guard, require('./routes/progress'));
 app.use('/api/leaderboard', ...guard, require('./routes/progress').leaderboard);
 app.use('/api/reports', ...guard, require('./routes/reports'));
+
+// Serve the built frontend (frontend/dist) from this same server when it
+// exists — one origin for the whole app, handy for demos and simple
+// hosting. In development the Vite dev server serves the UI instead and
+// this block is inert. Unknown non-API paths fall back to index.html so
+// client-side routing works on refresh/deep links.
+const distDir = path.join(__dirname, '..', '..', 'frontend', 'dist');
+if (fs.existsSync(path.join(distDir, 'index.html'))) {
+  app.use(express.static(distDir));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/')) return next();
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
 
 app.use(notFound);
 app.use(errorHandler);

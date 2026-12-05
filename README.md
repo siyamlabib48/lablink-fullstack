@@ -51,6 +51,11 @@ npm run dev          # http://localhost:5173 (proxies /api → :4000)
 npm run build        # production bundle in frontend/dist
 ```
 
+**Single-server mode:** after `npm run build` in `frontend/`, the backend also
+serves the built app itself — restart the backend and open
+http://localhost:4000 for the whole app (UI + API on one origin). This is the
+easiest way to share a live demo link.
+
 ## Demo accounts
 
 All seeded accounts use the password **`LabstoreDemo@2026`**:
