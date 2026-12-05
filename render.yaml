@@ -1,0 +1,15 @@
+# Render blueprint — one web service runs the whole app:
+# the build compiles the frontend, and the backend serves it together
+# with the API on a single origin (single-server mode).
+services:
+  - type: web
+    name: lablink-fullstack
+    env: node
+    plan: free
+    buildCommand: cd frontend && npm install && npm run build && cd ../backend && npm install
+    startCommand: cd backend && node server.js
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: NODE_ENV
+        value: production

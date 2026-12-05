@@ -56,6 +56,19 @@ serves the built app itself — restart the backend and open
 http://localhost:4000 for the whole app (UI + API on one origin). This is the
 easiest way to share a live demo link.
 
+## Share a live link (deploy)
+
+The repo ships a Render blueprint (`render.yaml`) — one free web service runs
+the whole app (build compiles the frontend; the backend serves UI + API on a
+single origin):
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/siyamlabib48/lablink-fullstack)
+
+Pick the `fix/mobile-responsive-and-live` branch (or `main`) when deploying.
+You get a permanent `https://lablink-fullstack.onrender.com` style link that
+anyone can open and test. Any other Node host (Railway, a VPS) works the same
+way: build the frontend, then `node backend/server.js` with `PORT` set.
+
 ## Demo accounts
 
 All seeded accounts use the password **`LabstoreDemo@2026`**:
