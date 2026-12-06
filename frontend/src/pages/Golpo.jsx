@@ -140,8 +140,7 @@ function PostCard({ post, me, onChange }) {
               {post.author ? post.author.full_name : 'Unknown'}
             </Link>
             <div className="row-sub">
-              {post.author ? roleLabel(post.author.staff_role) : ''}
-              {post.author && post.author.lab ? ` · Lab ${post.author.lab}` : ''} ·{' '}
+              {post.lab ? `Lab ${post.lab} · ` : ''}
               {timeAgo(post.created_at)}
             </div>
           </div>
@@ -205,11 +204,21 @@ function PostCard({ post, me, onChange }) {
   );
 }
 
+const VISIBILITY_CAPTIONS = {
+  academy: 'Everyone in the academy',
+  batch: 'Everyone in my batch',
+  lab: 'Only my lab',
+  only_me: 'Only me',
+};
+
 export default function Golpo() {
   const { user } = useAuth();
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [scope, setScope] = useState('everyone');
+  const [sort, setSort] = useState('latest');
+  const [showSupport, setShowSupport] = useState(true);
   const [body, setBody] = useState('');
   const [visibility, setVisibility] = useState('batch');
   const [posting, setPosting] = useState(false);
@@ -267,6 +276,21 @@ export default function Golpo() {
     }
   }
 
+  const visiblePosts = posts
+    .filter((p) => {
+      if (scope === 'lab') return user.lab && p.lab === user.lab;
+      if (scope === 'academy') return p.visibility === 'academy';
+      return true;
+    })
+    .slice()
+    .sort((a, b) => {
+      if (sort === 'popular') {
+        const diff = (b.reactions?.total || 0) - (a.reactions?.total || 0);
+        if (diff !== 0) return diff;
+      }
+      return b.created_at.localeCompare(a.created_at);
+    });
+
   function handleChange(updated, removedId) {
     if (removedId) {
       setPosts((ps) => ps.filter((p) => p.id !== removedId));
@@ -282,11 +306,59 @@ export default function Golpo() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Golpo</h1>
-        <p className="sub">Share a story, a rumour, or a small win with your classmates.</p>
+        <div className="eyebrow">The Open Wall</div>
+        <h1>Golpo-Gujob</h1>
+        <p className="sub">
+          Stories, updates and small wins from every lab in your batch. Post a thought, a screenshot
+          or a rumour worth sharing — classmates in your batch can react and reply.
+        </p>
       </div>
 
       <ErrorBanner error={error} />
+
+      {showSupport && (
+        <div className="support-banner">
+          <span>🧡</span>
+          <span style={{ flex: 1 }}>
+            Sharing something difficult? You are among classmates here — this wall is a place to be
+            heard and supported, never judged. Golpo-Gujob is a peer community, not professional or
+            medical help, so if you are struggling, please reach out to a trusted person or a
+            qualified professional as well.
+          </span>
+          <button
+            className="btn btn-sm"
+            style={{ border: 'none', background: 'transparent', padding: 2 }}
+            onClick={() => setShowSupport(false)}
+            aria-label="Dismiss"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      <div className="spread" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
+        <div className="tabs">
+          <button className={scope === 'everyone' ? 'active' : ''} onClick={() => setScope('everyone')}>
+            Everyone
+          </button>
+          {user.lab && (
+            <button className={scope === 'lab' ? 'active' : ''} onClick={() => setScope('lab')}>
+              Lab {user.lab} only
+            </button>
+          )}
+          <button className={scope === 'academy' ? 'active' : ''} onClick={() => setScope('academy')}>
+            Academy
+          </button>
+        </div>
+        <div className="tabs">
+          <button className={sort === 'latest' ? 'active' : ''} onClick={() => setSort('latest')}>
+            Latest
+          </button>
+          <button className={sort === 'popular' ? 'active' : ''} onClick={() => setSort('popular')}>
+            Popular
+          </button>
+        </div>
+      </div>
 
       <form className="card" onSubmit={submitPost}>
         <div className="flex" style={{ alignItems: 'flex-start' }}>
@@ -328,21 +400,24 @@ export default function Golpo() {
           <div className="flex">
             <span className="char-count">{body.length}/1000</span>
             <button className="btn btn-dark" type="submit" disabled={posting || !body.trim()}>
-              {posting ? 'Posting…' : 'Post'}
+              {posting ? 'Posting…' : '➤ Post'}
             </button>
           </div>
+        </div>
+        <div className="char-count" style={{ marginTop: 6 }}>
+          {VISIBILITY_CAPTIONS[visibility]}
         </div>
       </form>
 
       <div className="mt">
         {loading ? (
           <Spinner />
-        ) : posts.length === 0 ? (
+        ) : visiblePosts.length === 0 ? (
           <div className="card">
-            <EmptyState>No posts yet — yours could be the first.</EmptyState>
+            <EmptyState>No posts here yet — yours could be the first.</EmptyState>
           </div>
         ) : (
-          posts.map((p) => <PostCard key={p.id} post={p} me={user} onChange={handleChange} />)
+          visiblePosts.map((p) => <PostCard key={p.id} post={p} me={user} onChange={handleChange} />)
         )}
       </div>
     </div>

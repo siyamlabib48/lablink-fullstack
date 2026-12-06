@@ -28,7 +28,7 @@ export default function Upload() {
   useEffect(() => {
     api
       .get('/api/works/quota')
-      .then(setQuota)
+      .then((r) => setQuota(r.quota || r))
       .catch(() => setQuota(null));
   }, []);
 

@@ -76,15 +76,18 @@ export default function Notices() {
   return (
     <div className="page">
       <div className="page-head">
+        <div className="eyebrow">Batch Announcements</div>
         <h1>Notices</h1>
-        <p className="sub">Announcements from your teachers and lab leaders.</p>
+        <p className="sub">Everything your coordinators and teachers post for your batch.</p>
       </div>
 
       <ErrorBanner error={error} />
 
       {canPublish && (
-        <form className="card" onSubmit={submit}>
-          <h3>Post a notice</h3>
+        <form className="card notice-composer" onSubmit={submit}>
+          <div className="section-label" style={{ marginBottom: 12 }}>
+            📣 New announcement
+          </div>
           <div className="field">
             <input
               className="input"

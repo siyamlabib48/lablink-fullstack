@@ -1,6 +1,18 @@
 import React from 'react';
 import { api } from './api';
 
+/** "Freelancing Course — Batch 8" → { course: 'Freelancing Course', name: 'Batch 8' } */
+export function splitBatchName(full) {
+  const parts = String(full || '').split('—').map((s) => s.trim());
+  if (parts.length >= 2) return { course: parts.slice(0, -1).join(' — '), name: parts[parts.length - 1] };
+  return { course: '', name: full || '' };
+}
+
+const LAB_COLORS = { A: '#6366f1', B: '#0d9488', C: '#f59e0b', Ai: '#ec4899' };
+export function labColor(lab) {
+  return LAB_COLORS[lab] || '#6366f1';
+}
+
 export function initials(name) {
   if (!name) return '?';
   return name
