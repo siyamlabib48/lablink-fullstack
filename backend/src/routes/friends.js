@@ -3,7 +3,8 @@
 const express = require('express');
 const { db } = require('../../db/mockDb');
 const { requireFields, maxLen } = require('../validate');
-const { shapeUser, isStudentRole, isFriendApprover } = require('../access');
+const { shapeUser, isStudentRole, isFriendApprover, friendApproversFor } = require('../access');
+const { notify, actorName } = require('../notify');
 
 const router = express.Router();
 const users = db.collection('users');
@@ -80,6 +81,23 @@ router.post('/request', (req, res) => {
     status: needsApproval ? 'pending_approval' : 'pending_acceptance',
     needs_approval: needsApproval,
   });
+  if (needsApproval) {
+    for (const approver of friendApproversFor(request)) {
+      notify(approver.id, {
+        actor_id: viewer.id,
+        type: 'friend_approval',
+        text: `${actorName(viewer.id)}'s friend request needs your approval`,
+        link: '/friends',
+      });
+    }
+  } else {
+    notify(target.id, {
+      actor_id: viewer.id,
+      type: 'friend_request',
+      text: `${actorName(viewer.id)} sent you a friend request`,
+      link: '/friends',
+    });
+  }
   res.status(201).json({ request: presentRequest(request, viewer) });
 });
 
@@ -109,6 +127,12 @@ router.post('/:id/approve', (req, res) => {
     throw { status: 403, code: 'FORBIDDEN', message: 'You are not an approver for this request' };
   }
   const updated = requests.update(request.id, { status: 'pending_acceptance' });
+  notify(request.to_id, {
+    actor_id: request.from_id,
+    type: 'friend_request',
+    text: `${actorName(request.from_id)} sent you a friend request`,
+    link: '/friends',
+  });
   res.json({ request: presentRequest(updated, req.user) });
 });
 
@@ -130,6 +154,12 @@ router.post('/:id/accept', (req, res) => {
   requireStatus(request, 'pending_acceptance');
   friendships.insert({ user_a: request.from_id, user_b: request.to_id });
   const updated = requests.update(request.id, { status: 'accepted' });
+  notify(request.from_id, {
+    actor_id: req.user.id,
+    type: 'friend_accepted',
+    text: `${actorName(req.user.id)} accepted your friend request`,
+    link: '/friends',
+  });
   res.json({ request: presentRequest(updated, req.user) });
 });
 

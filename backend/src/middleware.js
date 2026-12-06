@@ -29,6 +29,18 @@ function requireAuth(req, res, next) {
   }
 }
 
+/**
+ * Like requireAuth, but also accepts the token as a `?token=` query
+ * parameter. Used ONLY by the file-content route so the browser can load
+ * uploaded images/files with <img>/<a> tags, which cannot set headers.
+ */
+function requireAuthFlexible(req, res, next) {
+  if (!req.headers.authorization && req.query && req.query.token) {
+    req.headers.authorization = `Bearer ${req.query.token}`;
+  }
+  return requireAuth(req, res, next);
+}
+
 /** Blocks accounts whose sign-up has not been approved yet. */
 function requireApproved(req, res, next) {
   if (!req.user) {
@@ -66,4 +78,4 @@ function errorHandler(err, req, res, next) {
   res.status(status).json(body);
 }
 
-module.exports = { signToken, requireAuth, requireApproved, notFound, errorHandler };
+module.exports = { signToken, requireAuth, requireAuthFlexible, requireApproved, notFound, errorHandler };

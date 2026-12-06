@@ -4,3 +4,4 @@ dist/
 backend/db/data.json
 *.log
 .DS_Store
+uploads/

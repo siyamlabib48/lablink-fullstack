@@ -4,10 +4,12 @@ const express = require('express');
 const { db } = require('../../db/mockDb');
 const { requireFields, maxLen, oneOf } = require('../validate');
 const { authorEmbed, canViewAnnouncement, announcementTarget } = require('../access');
+const { notify } = require('../notify');
 
 const router = express.Router();
 const announcements = db.collection('announcements');
 const reads = db.collection('announcement_reads');
+const users = db.collection('users');
 
 function present(announcement, viewer) {
   const allReads = reads.find((r) => r.announcement_id === announcement.id);
@@ -52,6 +54,18 @@ router.post('/', (req, res) => {
     batch_id: target.batch_id,
     lab: target.lab,
   });
+  // Tell everyone in the audience (batch, or just the lab) about it.
+  const audience = users.find(
+    (u) => u.approval_status === 'approved' && canViewAnnouncement(announcement, u),
+  );
+  for (const member of audience) {
+    notify(member.id, {
+      actor_id: req.user.id,
+      type: 'announcement',
+      text: `New notice: ${announcement.title}`,
+      link: '/notices',
+    });
+  }
   res.status(201).json({ announcement: present(announcement, req.user) });
 });
 

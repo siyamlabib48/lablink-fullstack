@@ -34,6 +34,11 @@ router.post('/register', (req, res) => {
   if (taken) {
     throw { status: 409, code: 'EMAIL_TAKEN', message: 'An account with this email already exists' };
   }
+  // If staff invited this email, mark the invite as registered.
+  const invite = db
+    .collection('invites')
+    .findOne((i) => i.email === email && i.status === 'pending');
+  if (invite) db.collection('invites').update(invite.id, { status: 'registered' });
   const user = users.insert({
     full_name: body.full_name.trim(),
     email,

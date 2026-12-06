@@ -4,11 +4,22 @@ const express = require('express');
 const { db } = require('../../db/mockDb');
 const { requireFields, maxLen } = require('../validate');
 const { authorEmbed, parseRoomKey, canAccessRoom } = require('../access');
+const { presentFile } = require('./files');
 
 const router = express.Router();
 const messages = db.collection('chat_messages');
 const chatReads = db.collection('chat_reads');
 const batches = db.collection('batches');
+const files = db.collection('files');
+
+function presentMessage(message) {
+  const file = message.attachment_file_id ? files.findById(message.attachment_file_id) : null;
+  return {
+    ...message,
+    author: authorEmbed(message.author_id),
+    attachment: file ? presentFile(file) : null,
+  };
+}
 
 function unreadCount(roomKey, viewer) {
   const marker = chatReads.findOne((r) => r.room_key === roomKey && r.user_id === viewer.id);
@@ -68,22 +79,44 @@ router.get('/messages', (req, res) => {
     .find((m) => m.room_key === roomKey)
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .slice(-100)
-    .map((m) => ({ ...m, author: authorEmbed(m.author_id) }));
+    .map(presentMessage);
   res.json({ messages: list });
 });
 
 router.post('/messages', (req, res) => {
   const body = req.body || {};
-  requireFields(body, ['room_key', 'body']);
-  maxLen(body.body, 2000, 'body');
+  requireFields(body, ['room_key']);
   loadRoom(body.room_key, req.user);
+  let attachment = null;
+  if (body.attachment_file_id) {
+    attachment = files.findById(body.attachment_file_id);
+    if (!attachment || attachment.owner_id !== req.user.id) {
+      throw {
+        status: 400,
+        code: 'VALIDATION',
+        message: 'attachment_file_id must be one of your own uploaded files',
+        details: { field: 'attachment_file_id' },
+      };
+    }
+  }
+  const text = body.body ? String(body.body) : '';
+  if (!text && !attachment) {
+    throw {
+      status: 400,
+      code: 'VALIDATION',
+      message: 'Write a message or attach a file',
+      details: { field: 'body' },
+    };
+  }
+  if (text) maxLen(text, 2000, 'body');
   const message = messages.insert({
     room_key: body.room_key,
     author_id: req.user.id,
-    body: body.body,
+    body: text,
+    attachment_file_id: attachment ? attachment.id : null,
   });
   markRead(body.room_key, req.user.id);
-  res.status(201).json({ message: { ...message, author: authorEmbed(req.user.id) } });
+  res.status(201).json({ message: presentMessage(message) });
 });
 
 router.post('/read', (req, res) => {

@@ -8,16 +8,52 @@ const {
   PRIVACY_FIELDS,
   PRIVACY_AUDIENCES,
   isOwner,
+  isStaff,
   shapeUser,
   areFriends,
   canPlaceUser,
   canAssignRole,
 } = require('../access');
+const { requireEmail } = require('../validate');
 
 const router = express.Router();
 const users = db.collection('users');
 const batches = db.collection('batches');
 const friendRequests = db.collection('friend_requests');
+const invites = db.collection('invites');
+
+function requireStaff(req) {
+  if (!isStaff(req.user)) {
+    throw { status: 403, code: 'FORBIDDEN', message: 'Only staff can manage invites' };
+  }
+}
+
+/** Invite a new member by email. The invite is tracked until they register. */
+router.post('/invites', (req, res) => {
+  requireStaff(req);
+  const body = req.body || {};
+  requireFields(body, ['email']);
+  requireEmail(body.email);
+  const email = String(body.email).trim().toLowerCase();
+  const existingUser = users.findOne((u) => u.email.toLowerCase() === email);
+  if (existingUser) {
+    throw { status: 409, code: 'EMAIL_TAKEN', message: 'That email already has an account' };
+  }
+  const open = invites.findOne((i) => i.email === email && i.status === 'pending');
+  if (open) {
+    throw { status: 409, code: 'INVITE_EXISTS', message: 'That email already has a pending invite' };
+  }
+  const invite = invites.insert({ email, invited_by: req.user.id, status: 'pending' });
+  res.status(201).json({ invite });
+});
+
+router.get('/invites', (req, res) => {
+  requireStaff(req);
+  const list = invites
+    .find(() => true)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  res.json({ invites: list });
+});
 
 function friendshipStatus(viewer, target) {
   if (viewer.id === target.id) return 'none';

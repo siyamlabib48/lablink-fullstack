@@ -44,6 +44,10 @@ const COLLECTIONS = [
   'friendships',
   'milestones',
   'reports',
+  'files',
+  'notifications',
+  'work_feedback',
+  'invites',
 ];
 
 function clone(value) {

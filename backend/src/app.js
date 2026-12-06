@@ -36,6 +36,10 @@ app.use('/api/friends', ...guard, require('./routes/friends'));
 app.use('/api/progress', ...guard, require('./routes/progress'));
 app.use('/api/leaderboard', ...guard, require('./routes/progress').leaderboard);
 app.use('/api/reports', ...guard, require('./routes/reports'));
+app.use('/api/notifications', ...guard, require('./routes/notifications'));
+// Files routes carry their own guards (the content route also accepts a
+// ?token= query parameter so browsers can load images directly).
+app.use('/api/files', require('./routes/files'));
 
 // Serve the built frontend (frontend/dist) from this same server when it
 // exists — one origin for the whole app, handy for demos and simple

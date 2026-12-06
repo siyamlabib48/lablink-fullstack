@@ -3,10 +3,34 @@
 const express = require('express');
 const { db } = require('../../db/mockDb');
 const { requireFields, maxLen, oneOf } = require('../validate');
-const { VISIBILITIES, authorEmbed, canViewContent, canModerateContent } = require('../access');
+const { VISIBILITIES, authorEmbed, canViewContent, canModerateContent, isStaff } = require('../access');
+const { notify, actorName } = require('../notify');
+const { presentFile } = require('./files');
 
 const router = express.Router();
 const works = db.collection('works');
+const files = db.collection('files');
+const feedbackRows = db.collection('work_feedback');
+
+/** Validate an uploaded file owned by the requester (optionally images only). */
+function loadOwnFile(fileId, userId, { imageOnly = false } = {}) {
+  const file = files.findById(fileId);
+  if (
+    !file ||
+    file.owner_id !== userId ||
+    (imageOnly && !String(file.mime || '').startsWith('image/'))
+  ) {
+    throw {
+      status: 400,
+      code: 'VALIDATION',
+      message: imageOnly
+        ? 'cover_file_id must be one of your own uploaded images'
+        : 'file_id must be one of your own uploaded files',
+      details: { field: imageOnly ? 'cover_file_id' : 'file_id' },
+    };
+  }
+  return file;
+}
 
 const WORK_TYPES = ['social_post', 'word_sheet', 'illustrator', 'wordpress', 'other'];
 const QUOTA_BYTES = 500 * 1024 * 1024; // 500 MB per member
@@ -18,7 +42,27 @@ function usedBytes(userId) {
 }
 
 function presentWork(work) {
-  return { ...work, author: authorEmbed(work.author_id) };
+  const file = work.file_id ? files.findById(work.file_id) : null;
+  const cover = work.cover_file_id ? files.findById(work.cover_file_id) : null;
+  return {
+    ...work,
+    author: authorEmbed(work.author_id),
+    file: file ? presentFile(file) : null,
+    cover_src: cover ? presentFile(cover).src : work.cover_url || '',
+    feedback_count: feedbackRows.find((f) => f.work_id === work.id).length,
+  };
+}
+
+function presentFeedback(row) {
+  return { ...row, author: authorEmbed(row.author_id) };
+}
+
+function loadVisibleWork(id, viewer) {
+  const work = works.findById(id);
+  if (!work || !canViewContent(work, viewer)) {
+    throw { status: 404, code: 'NOT_FOUND', message: 'Work not found' };
+  }
+  return work;
 }
 
 router.get('/quota', (req, res) => {
@@ -40,12 +84,48 @@ router.get('/', (req, res) => {
   res.json({ works: list.map(presentWork) });
 });
 
+router.get('/:id', (req, res) => {
+  const work = loadVisibleWork(req.params.id, req.user);
+  const feedback = feedbackRows
+    .find((f) => f.work_id === work.id)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map(presentFeedback);
+  res.json({ work: { ...presentWork(work), feedback } });
+});
+
+/** Teacher review: staff who can see the work (not its author) give feedback. */
+router.post('/:id/feedback', (req, res) => {
+  const work = loadVisibleWork(req.params.id, req.user);
+  const body = req.body || {};
+  requireFields(body, ['body']);
+  maxLen(body.body, 2000, 'body');
+  if (work.author_id === req.user.id || !isStaff(req.user)) {
+    throw {
+      status: 403,
+      code: 'FORBIDDEN',
+      message: 'Only teachers and staff can review someone else\'s work',
+    };
+  }
+  const row = feedbackRows.insert({ work_id: work.id, author_id: req.user.id, body: body.body });
+  notify(work.author_id, {
+    actor_id: req.user.id,
+    type: 'feedback',
+    text: `${actorName(req.user.id)} gave feedback on your work “${work.title}”`,
+    link: '/gallery',
+  });
+  res.status(201).json({ feedback: presentFeedback(row) });
+});
+
 router.post('/', (req, res) => {
   const body = req.body || {};
   requireFields(body, ['type', 'title']);
   oneOf(body.type, WORK_TYPES, 'type');
   maxLen(body.title, 200, 'title');
-  const size = body.size_bytes === undefined ? 0 : body.size_bytes;
+  const attached = body.file_id ? loadOwnFile(body.file_id, req.user.id) : null;
+  const cover = body.cover_file_id
+    ? loadOwnFile(body.cover_file_id, req.user.id, { imageOnly: true })
+    : null;
+  const size = attached ? attached.size_bytes : body.size_bytes === undefined ? 0 : body.size_bytes;
   if (!Number.isInteger(size) || size < 0) {
     throw { status: 400, code: 'VALIDATION', message: 'size_bytes must be a non-negative integer', details: { field: 'size_bytes' } };
   }
@@ -67,6 +147,9 @@ router.post('/', (req, res) => {
     description: body.description || '',
     link: body.link || '',
     cover_url: body.cover_url || '',
+    cover_file_id: cover ? cover.id : null,
+    file_id: attached ? attached.id : null,
+    file_name: attached ? attached.original_name : '',
     size_bytes: size,
     visibility,
     batch_id: req.user.batch_id,

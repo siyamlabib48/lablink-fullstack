@@ -4,11 +4,28 @@ const express = require('express');
 const { db } = require('../../db/mockDb');
 const { requireFields, maxLen, oneOf } = require('../validate');
 const { VISIBILITIES, authorEmbed, canViewContent, canModerateContent } = require('../access');
+const { notify, actorName } = require('../notify');
+const { presentFile } = require('./files');
 
 const router = express.Router();
 const posts = db.collection('posts');
 const reactions = db.collection('post_reactions');
 const comments = db.collection('post_comments');
+const files = db.collection('files');
+
+/** Validate an uploaded image the author wants to attach to a post. */
+function loadOwnImage(fileId, userId) {
+  const file = files.findById(fileId);
+  if (!file || file.owner_id !== userId || !String(file.mime || '').startsWith('image/')) {
+    throw {
+      status: 400,
+      code: 'VALIDATION',
+      message: 'image_file_id must be one of your own uploaded images',
+      details: { field: 'image_file_id' },
+    };
+  }
+  return file;
+}
 
 const REACTION_TYPES = ['like', 'love', 'care'];
 
@@ -27,9 +44,11 @@ function presentPost(post, viewer) {
     .find((c) => c.post_id === post.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .map((c) => ({ ...c, author: authorEmbed(c.author_id) }));
+  const imageFile = post.image_file_id ? files.findById(post.image_file_id) : null;
   return {
     ...post,
     author: authorEmbed(post.author_id),
+    image: imageFile ? presentFile(imageFile) : null,
     reactions: reactionSummary(post.id, viewer.id),
     comments: postComments,
     comment_count: postComments.length,
@@ -59,9 +78,11 @@ router.post('/', (req, res) => {
   maxLen(body.body, 1000, 'body');
   const visibility = body.visibility || 'academy';
   oneOf(visibility, VISIBILITIES, 'visibility');
+  const image = body.image_file_id ? loadOwnImage(body.image_file_id, req.user.id) : null;
   const post = posts.insert({
     author_id: req.user.id,
     body: body.body,
+    image_file_id: image ? image.id : null,
     visibility,
     batch_id: req.user.batch_id,
     lab: req.user.lab || '',
@@ -92,6 +113,12 @@ router.post('/:id/react', (req, res) => {
     reactions.update(existing.id, { type: body.type });
   } else {
     reactions.insert({ post_id: post.id, user_id: req.user.id, type: body.type });
+    notify(post.author_id, {
+      actor_id: req.user.id,
+      type: 'reaction',
+      text: `${actorName(req.user.id)} reacted to your post`,
+      link: '/golpo',
+    });
   }
   res.json({ reactions: reactionSummary(post.id, req.user.id) });
 });
@@ -101,7 +128,47 @@ router.post('/:id/comments', (req, res) => {
   const body = req.body || {};
   requireFields(body, ['body']);
   maxLen(body.body, 1000, 'body');
-  const comment = comments.insert({ post_id: post.id, author_id: req.user.id, body: body.body });
+  let parent = null;
+  if (body.parent_id) {
+    parent = comments.findById(body.parent_id);
+    if (!parent || parent.post_id !== post.id || parent.parent_id) {
+      throw {
+        status: 400,
+        code: 'VALIDATION',
+        message: 'parent_id must be a top-level comment on this post',
+        details: { field: 'parent_id' },
+      };
+    }
+  }
+  const comment = comments.insert({
+    post_id: post.id,
+    author_id: req.user.id,
+    body: body.body,
+    parent_id: parent ? parent.id : null,
+  });
+  if (parent) {
+    notify(parent.author_id, {
+      actor_id: req.user.id,
+      type: 'reply',
+      text: `${actorName(req.user.id)} replied to your comment`,
+      link: '/golpo',
+    });
+    if (post.author_id !== parent.author_id) {
+      notify(post.author_id, {
+        actor_id: req.user.id,
+        type: 'comment',
+        text: `${actorName(req.user.id)} commented on your post`,
+        link: '/golpo',
+      });
+    }
+  } else {
+    notify(post.author_id, {
+      actor_id: req.user.id,
+      type: 'comment',
+      text: `${actorName(req.user.id)} commented on your post`,
+      link: '/golpo',
+    });
+  }
   res.status(201).json({ comment: { ...comment, author: authorEmbed(req.user.id) } });
 });
 
