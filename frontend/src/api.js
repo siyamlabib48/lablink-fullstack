@@ -58,4 +58,39 @@ api.post = (path, body) => api(path, { method: 'POST', body });
 api.patch = (path, body) => api(path, { method: 'PATCH', body });
 api.del = (path) => api(path, { method: 'DELETE' });
 
+/** Upload one file (multipart). Returns the file record from /api/files. */
+api.upload = async (file) => {
+  const form = new FormData();
+  form.append('file', file);
+  const token = getToken();
+  let res;
+  try {
+    res = await fetch(`${BASE}/api/files`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+  } catch {
+    throw new Error('Could not reach the server. Is the backend running?');
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error((data && data.error && data.error.message) || `Upload failed (${res.status})`);
+  }
+  return data.file;
+};
+
+/**
+ * Turn an API file path (e.g. /api/files/<id>/content) into a browser URL.
+ * The token rides as a query parameter because <img>/<a> cannot send the
+ * Authorization header; the content route accepts it for this reason.
+ */
+export function fileSrc(src) {
+  if (!src) return '';
+  if (/^https?:\/\//.test(src)) return src;
+  const token = getToken();
+  const sep = src.includes('?') ? '&' : '?';
+  return `${BASE}${src}${token ? `${sep}token=${encodeURIComponent(token)}` : ''}`;
+}
+
 export default api;

@@ -260,6 +260,9 @@ export default function Admin() {
   const [batches, setBatches] = useState([]);
   const [users, setUsers] = useState([]);
   const [reports, setReports] = useState([]);
+  const [invites, setInvites] = useState([]);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState('');
@@ -267,19 +270,42 @@ export default function Admin() {
 
   async function load() {
     try {
-      const [b, u, r] = await Promise.all([
+      const [b, u, r, inv] = await Promise.all([
         api.get('/api/batches'),
         api.get('/api/users'),
         api.get('/api/reports').catch(() => ({ reports: [] })),
+        api.get('/api/users/invites').catch(() => ({ invites: [] })),
       ]);
       setBatches(b.batches || b);
       setUsers(u.users || u);
       setReports(r.reports || r);
+      setInvites(inv.invites || inv);
     } catch (err) {
       setError(err);
     } finally {
       setLoading(false);
     }
+  }
+
+  async function sendInvite(e) {
+    e.preventDefault();
+    if (!inviteEmail.trim()) return;
+    setInviteBusy(true);
+    setError(null);
+    try {
+      await api.post('/api/users/invites', { email: inviteEmail.trim() });
+      setInviteEmail('');
+      await load();
+    } catch (err) {
+      setError(err);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally {
+      setInviteBusy(false);
+    }
+  }
+
+  function inviteLink(invite) {
+    return `${window.location.origin}${import.meta.env.BASE_URL}register?email=${encodeURIComponent(invite.email)}`;
   }
 
   useEffect(() => {
@@ -368,6 +394,47 @@ export default function Admin() {
             </button>
           </div>
         ))}
+      </div>
+
+      <div className="card">
+        <h3>Invite by email</h3>
+        <form onSubmit={sendInvite} className="chat-input-row">
+          <input
+            className="input"
+            type="email"
+            placeholder="student@example.com"
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+          />
+          <button className="btn btn-dark" type="submit" disabled={inviteBusy || !inviteEmail.trim()}>
+            {inviteBusy ? 'Inviting…' : 'Invite'}
+          </button>
+        </form>
+        <p className="small muted" style={{ marginTop: 6 }}>
+          Share the sign-up link with the student — when they register with this email, the invite
+          is marked as registered.
+        </p>
+        {invites.length === 0 ? (
+          <EmptyState>No invites yet.</EmptyState>
+        ) : (
+          invites.map((inv) => (
+            <div className="row-item" key={inv.id}>
+              <div className="grow">
+                <div className="row-title">{inv.email}</div>
+                <div className="row-sub">{inviteLink(inv)}</div>
+              </div>
+              <span className={`badge ${inv.status === 'registered' ? 'badge-green' : 'badge-amber'}`}>
+                {inv.status}
+              </span>
+              <button
+                className="btn btn-sm"
+                onClick={() => navigator.clipboard && navigator.clipboard.writeText(inviteLink(inv))}
+              >
+                Copy link
+              </button>
+            </div>
+          ))
+        )}
       </div>
 
       <div className="card">

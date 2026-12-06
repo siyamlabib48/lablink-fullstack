@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Routes, Route, Navigate, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth, isStaff, roleLabel } from './auth.jsx';
 import { api } from './api';
-import { Avatar, Spinner } from './ui.jsx';
+import { Avatar, Spinner, timeAgo } from './ui.jsx';
 
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
@@ -28,6 +28,94 @@ const NAV = [
   { to: '/progress', label: 'Progress & Ranks', icon: '♛' },
   { to: '/friends', label: 'Friends', icon: '♥' },
 ];
+
+function NotificationBell() {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState([]);
+  const [unread, setUnread] = useState(0);
+
+  async function refresh() {
+    try {
+      const data = await api.get('/api/notifications');
+      setItems(data.notifications || []);
+      setUnread(data.unread_count || 0);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+    const t = setInterval(refresh, 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  async function toggle() {
+    if (!open) await refresh();
+    setOpen((o) => !o);
+  }
+
+  async function markAll() {
+    try {
+      await api.post('/api/notifications/read-all');
+      setUnread(0);
+      setItems((list) => list.map((n) => ({ ...n, read: true })));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function openItem(n) {
+    try {
+      if (!n.read) await api.post(`/api/notifications/${n.id}/read`);
+    } catch {
+      /* ignore */
+    }
+    setOpen(false);
+    refresh();
+    navigate(n.link || '/');
+  }
+
+  return (
+    <>
+      <button className="bell-btn" aria-label="Notifications" onClick={toggle}>
+        🔔
+        {unread > 0 && <span className="bell-badge">{unread > 9 ? '9+' : unread}</span>}
+      </button>
+      {open && (
+        <div className="notif-panel">
+          <div className="spread" style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)' }}>
+            <b>Notifications</b>
+            {unread > 0 && (
+              <button className="btn btn-sm" onClick={markAll}>
+                Mark all read
+              </button>
+            )}
+          </div>
+          <div className="notif-list">
+            {items.length === 0 ? (
+              <p className="small muted" style={{ padding: 14 }}>
+                No notifications yet.
+              </p>
+            ) : (
+              items.map((n) => (
+                <button
+                  key={n.id}
+                  className={`notif-item${n.read ? '' : ' unread'}`}
+                  onClick={() => openItem(n)}
+                >
+                  <span className="notif-text">{n.text}</span>
+                  <span className="char-count">{timeAgo(n.created_at)}</span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
 
 function Layout() {
   const { user, logout } = useAuth();
@@ -79,13 +167,16 @@ function Layout() {
       <div className="mobile-topbar">
         <span className="logo-mark">LS</span>
         <span className="logo-name">Labstore</span>
-        <button
-          className="topbar-btn"
-          aria-label="Toggle menu"
-          onClick={() => setNavOpen((o) => !o)}
-        >
-          {navOpen ? '✕' : '☰'}
-        </button>
+        <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
+          <NotificationBell />
+          <button
+            className="topbar-btn"
+            aria-label="Toggle menu"
+            onClick={() => setNavOpen((o) => !o)}
+          >
+            {navOpen ? '✕' : '☰'}
+          </button>
+        </span>
       </div>
       <aside className="sidebar">
         <div className="logo">
@@ -94,6 +185,9 @@ function Layout() {
             <span className="logo-name">Labstore</span>
             <br />
             <span className="logo-sub">Academy cloud</span>
+          </span>
+          <span style={{ marginLeft: 'auto' }}>
+            <NotificationBell />
           </span>
         </div>
 

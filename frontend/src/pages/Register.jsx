@@ -5,7 +5,10 @@ import { ErrorBanner } from '../ui.jsx';
 
 export default function Register() {
   const { register } = useAuth();
-  const [form, setForm] = useState({ full_name: '', email: '', password: '', gender: '' });
+  const [form, setForm] = useState(() => {
+    const invited = new URLSearchParams(window.location.search).get('email') || '';
+    return { full_name: '', email: invited, password: '', gender: '' };
+  });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, fileSrc } from '../api';
 import { useAuth } from '../auth.jsx';
-import { ErrorBanner, Spinner, EmptyState, formatDateTime } from '../ui.jsx';
+import { ErrorBanner, Spinner, EmptyState, formatDateTime, formatBytes } from '../ui.jsx';
 
 export default function Chats() {
   const { user } = useAuth();
@@ -13,6 +13,7 @@ export default function Chats() {
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [error, setError] = useState(null);
   const [sending, setSending] = useState(false);
+  const [attach, setAttach] = useState(null); // File chosen but not yet sent
   const scrollRef = useRef(null);
   const activeRef = useRef(null);
   activeRef.current = active;
@@ -68,11 +69,21 @@ export default function Chats() {
 
   async function send(e) {
     e.preventDefault();
-    if (!draft.trim() || !active) return;
+    if ((!draft.trim() && !attach) || !active) return;
     setSending(true);
     try {
-      await api.post('/api/chats/messages', { room_key: active, body: draft.trim() });
+      let attachmentFileId;
+      if (attach) {
+        const uploaded = await api.upload(attach);
+        attachmentFileId = uploaded.id;
+      }
+      await api.post('/api/chats/messages', {
+        room_key: active,
+        body: draft.trim(),
+        attachment_file_id: attachmentFileId,
+      });
       setDraft('');
+      setAttach(null);
       await loadMessages(active, { markRead: true });
     } catch (err) {
       setError(err);
@@ -134,20 +145,51 @@ export default function Chats() {
                         {formatDateTime(m.created_at)}
                       </div>
                       {m.body}
+                      {m.attachment &&
+                        (m.attachment.is_image ? (
+                          <img
+                            className="msg-image"
+                            src={fileSrc(m.attachment.src)}
+                            alt={m.attachment.name}
+                          />
+                        ) : (
+                          <a className="attach-chip" href={fileSrc(m.attachment.src)}>
+                            📎 {m.attachment.name} · {formatBytes(m.attachment.size_bytes)}
+                          </a>
+                        ))}
                     </div>
                   );
                 })
               )}
             </div>
+            {attach && (
+              <div className="file-pick" style={{ marginTop: 8 }}>
+                <span className="attach-chip">📎 {attach.name}</span>
+                <button type="button" className="btn btn-sm btn-danger" onClick={() => setAttach(null)}>
+                  Remove
+                </button>
+              </div>
+            )}
             <form className="chat-input-row" onSubmit={send}>
+              <label className="btn" style={{ cursor: 'pointer' }} title="Attach a file or image">
+                📎
+                <input
+                  type="file"
+                  hidden
+                  onChange={(e) => {
+                    setAttach(e.target.files && e.target.files[0] ? e.target.files[0] : null);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
               <input
                 className="input"
                 placeholder={`Message ${activeRoom ? activeRoom.label : ''}…`}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
               />
-              <button className="btn btn-dark" type="submit" disabled={sending || !draft.trim()}>
-                Send
+              <button className="btn btn-dark" type="submit" disabled={sending || (!draft.trim() && !attach)}>
+                {sending ? 'Sending…' : 'Send'}
               </button>
             </form>
           </div>

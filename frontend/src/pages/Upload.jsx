@@ -19,7 +19,8 @@ export default function Upload() {
   const [description, setDescription] = useState('');
   const [link, setLink] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
-  const [sizeMb, setSizeMb] = useState('');
+  const [workFile, setWorkFile] = useState(null); // the real work file
+  const [coverFile, setCoverFile] = useState(null); // the real cover image
   const [visibility, setVisibility] = useState('academy');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -31,7 +32,7 @@ export default function Upload() {
       .catch(() => setQuota(null));
   }, []);
 
-  const sizeBytes = Math.round((parseFloat(sizeMb) || 0) * 1024 * 1024);
+  const sizeBytes = workFile ? workFile.size : 0;
   const freeAfter = quota ? quota.remaining_bytes - sizeBytes : QUOTA - sizeBytes;
 
   async function submit(e) {
@@ -43,15 +44,24 @@ export default function Upload() {
     }
     setBusy(true);
     try {
-      await api.post('/api/works', {
+      const payload = {
         type,
         title: title.trim(),
         description: description.trim(),
         link: link.trim() || undefined,
         cover_url: coverUrl.trim() || undefined,
-        size_bytes: sizeBytes,
         visibility,
-      });
+      };
+      if (workFile) {
+        const uploaded = await api.upload(workFile);
+        payload.file_id = uploaded.id;
+      }
+      if (coverFile) {
+        const uploadedCover = await api.upload(coverFile);
+        payload.cover_file_id = uploadedCover.id;
+        delete payload.cover_url;
+      }
+      await api.post('/api/works', payload);
       navigate('/gallery');
     } catch (err) {
       setError(err);
@@ -121,7 +131,18 @@ export default function Upload() {
             />
           </div>
           <div className="field">
-            <label htmlFor="cover">Cover image URL (optional)</label>
+            <label htmlFor="coverFile">Cover image (optional)</label>
+            <input
+              id="coverFile"
+              className="input"
+              type="file"
+              accept="image/*"
+              onChange={(e) => setCoverFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
+            />
+            {coverFile && <p className="small muted">{coverFile.name} · {formatBytes(coverFile.size)}</p>}
+          </div>
+          <div className="field">
+            <label htmlFor="cover">…or a cover image URL</label>
             <input
               id="cover"
               className="input"
@@ -131,18 +152,18 @@ export default function Upload() {
             />
           </div>
           <div className="field">
-            <label htmlFor="size">File size (MB)</label>
+            <label htmlFor="workFile">Work file (optional, max 25 MB)</label>
             <input
-              id="size"
+              id="workFile"
               className="input"
-              type="number"
-              min="0"
-              step="0.1"
-              placeholder="e.g. 2.5"
-              value={sizeMb}
-              onChange={(e) => setSizeMb(e.target.value)}
-              style={{ maxWidth: 200 }}
+              type="file"
+              onChange={(e) => setWorkFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
             />
+            {workFile && (
+              <p className="small muted">
+                {workFile.name} · {formatBytes(workFile.size)} — counts toward your 500 MB quota
+              </p>
+            )}
           </div>
         </div>
 

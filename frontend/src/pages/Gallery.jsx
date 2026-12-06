@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
-import { useAuth } from '../auth.jsx';
+import { api, fileSrc } from '../api';
+import { useAuth, isStaff } from '../auth.jsx';
 import {
   ErrorBanner,
   Spinner,
@@ -15,6 +15,118 @@ import {
 
 const QUOTA = 500 * 1024 * 1024;
 
+function coverOf(w) {
+  const src = w.cover_src || w.cover_url || '';
+  return src.startsWith('/api/') ? fileSrc(src) : src;
+}
+
+function WorkDetail({ workId, me, onClose }) {
+  const [work, setWork] = useState(null);
+  const [error, setError] = useState(null);
+  const [feedbackText, setFeedbackText] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    try {
+      const data = await api.get(`/api/works/${workId}`);
+      setWork(data.work || data);
+    } catch (err) {
+      setError(err);
+    }
+  }
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workId]);
+
+  async function submitFeedback(e) {
+    e.preventDefault();
+    if (!feedbackText.trim()) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/works/${workId}/feedback`, { body: feedbackText.trim() });
+      setFeedbackText('');
+      await load();
+    } catch (err) {
+      window.alert(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const canReview = work && isStaff(me) && work.author && work.author.id !== me.id;
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560, width: '94vw' }}>
+        {error ? (
+          <ErrorBanner error={error} />
+        ) : !work ? (
+          <Spinner />
+        ) : (
+          <>
+            <div className="spread">
+              <h3 style={{ margin: 0 }}>{work.title}</h3>
+              <button className="btn btn-sm" onClick={onClose}>
+                ✕
+              </button>
+            </div>
+            {coverOf(work) && (
+              <img className="post-image" src={coverOf(work)} alt={work.title} />
+            )}
+            <p className="row-sub" style={{ marginTop: 8 }}>
+              {work.author ? work.author.full_name : 'Unknown'} · {WORK_TYPES[work.type] || work.type} ·{' '}
+              {formatBytes(work.size_bytes)} · {timeAgo(work.created_at)}
+            </p>
+            {work.description && <p style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>{work.description}</p>}
+            <div className="flex" style={{ marginTop: 10 }}>
+              {work.link && (
+                <a className="btn btn-sm" href={work.link} target="_blank" rel="noreferrer">
+                  Open live link
+                </a>
+              )}
+              {work.file && (
+                <a className="btn btn-sm" href={fileSrc(work.file.src)}>
+                  ⬇ Download {work.file.name} ({formatBytes(work.file.size_bytes)})
+                </a>
+              )}
+            </div>
+
+            <h4 style={{ marginTop: 18 }}>Teacher feedback</h4>
+            {(work.feedback || []).length === 0 ? (
+              <p className="small muted">No feedback yet.</p>
+            ) : (
+              work.feedback.map((f) => (
+                <div className="comment" key={f.id}>
+                  <b>{f.author ? f.author.full_name : 'Teacher'}</b>{' '}
+                  <span className="char-count">{timeAgo(f.created_at)}</span>
+                  <br />
+                  {f.body}
+                </div>
+              ))
+            )}
+            {canReview && (
+              <form onSubmit={submitFeedback} style={{ marginTop: 10 }}>
+                <textarea
+                  className="textarea"
+                  placeholder="Write feedback for this work…"
+                  value={feedbackText}
+                  maxLength={2000}
+                  onChange={(e) => setFeedbackText(e.target.value)}
+                />
+                <button className="btn btn-dark btn-sm" type="submit" disabled={busy || !feedbackText.trim()}>
+                  Add feedback
+                </button>
+              </form>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Gallery() {
   const { user } = useAuth();
   const [view, setView] = useState('all');
@@ -22,6 +134,7 @@ export default function Gallery() {
   const [quota, setQuota] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [selected, setSelected] = useState(null);
 
   async function load() {
     setLoading(true);
@@ -111,8 +224,8 @@ export default function Gallery() {
             return (
               <div className="card work-card" key={w.id}>
                 <div className="work-cover">
-                  {w.cover_url ? (
-                    <img src={w.cover_url} alt={w.title} />
+                  {coverOf(w) ? (
+                    <img src={coverOf(w)} alt={w.title} />
                   ) : (
                     <span>{WORK_TYPE_ICONS[w.type] || '▢'}</span>
                   )}
@@ -132,6 +245,9 @@ export default function Gallery() {
                     </p>
                   )}
                   <div className="flex" style={{ marginTop: 10 }}>
+                    <button className="btn btn-sm" onClick={() => setSelected(w.id)}>
+                      View{w.feedback_count ? ` · 💬 ${w.feedback_count}` : ''}
+                    </button>
                     {w.link && (
                       <a className="btn btn-sm" href={w.link} target="_blank" rel="noreferrer">
                         Open link
@@ -153,6 +269,8 @@ export default function Gallery() {
           })}
         </div>
       )}
+
+      {selected && <WorkDetail workId={selected} me={user} onClose={() => setSelected(null)} />}
     </div>
   );
 }

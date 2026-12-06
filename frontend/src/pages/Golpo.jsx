@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../api';
+import { api, fileSrc } from '../api';
 import { useAuth, roleLabel } from '../auth.jsx';
 import { Avatar, ErrorBanner, Spinner, EmptyState, timeAgo, reportTarget } from '../ui.jsx';
 
@@ -17,11 +17,83 @@ const REACTIONS = [
   { type: 'care', label: '🤗 Care' },
 ];
 
+function CommentBlock({ comment, replies, onReply }) {
+  const [showReply, setShowReply] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submitReply(e) {
+    e.preventDefault();
+    if (!replyText.trim()) return;
+    setBusy(true);
+    try {
+      await onReply(comment.id, replyText.trim());
+      setReplyText('');
+      setShowReply(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="comment">
+      <b>{comment.author ? comment.author.full_name : 'Unknown'}</b>{' '}
+      <span className="char-count">{timeAgo(comment.created_at)}</span>
+      <br />
+      {comment.body}
+      {replies !== null && (
+        <>
+          <div>
+            <button
+              className="btn btn-sm"
+              style={{ marginTop: 4, padding: '2px 8px' }}
+              onClick={() => setShowReply((s) => !s)}
+            >
+              ↩ Reply
+            </button>
+          </div>
+          {replies.length > 0 && (
+            <div className="comment-replies">
+              {replies.map((r) => (
+                <CommentBlock key={r.id} comment={r} replies={null} onReply={onReply} />
+              ))}
+            </div>
+          )}
+          {showReply && (
+            <form onSubmit={submitReply} className="chat-input-row" style={{ marginTop: 6 }}>
+              <input
+                className="input"
+                placeholder="Write a reply…"
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+              />
+              <button className="btn btn-dark btn-sm" type="submit" disabled={busy}>
+                Reply
+              </button>
+            </form>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function PostCard({ post, me, onChange }) {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const reactions = post.reactions || { like: 0, love: 0, care: 0, total: 0, mine: null };
   const comments = post.comments || [];
+  const topLevel = comments.filter((c) => !c.parent_id);
+  const repliesOf = (id) => comments.filter((c) => c.parent_id === id);
+
+  async function reply(parentId, text) {
+    try {
+      await api.post(`/api/posts/${post.id}/comments`, { body: text, parent_id: parentId });
+      onChange(null); // full reload so the thread re-renders
+    } catch (err) {
+      window.alert(err.message);
+    }
+  }
 
   async function react(type) {
     try {
@@ -96,6 +168,8 @@ function PostCard({ post, me, onChange }) {
 
       <p style={{ marginTop: 12, whiteSpace: 'pre-wrap' }}>{post.body}</p>
 
+      {post.image && <img className="post-image" src={fileSrc(post.image.src)} alt="" />}
+
       <div className="reaction-row">
         {REACTIONS.map((r) => (
           <button
@@ -112,13 +186,8 @@ function PostCard({ post, me, onChange }) {
       </div>
 
       <div className="comment-box">
-        {comments.map((c) => (
-          <div className="comment" key={c.id}>
-            <b>{c.author ? c.author.full_name : 'Unknown'}</b>{' '}
-            <span className="char-count">{timeAgo(c.created_at)}</span>
-            <br />
-            {c.body}
-          </div>
+        {topLevel.map((c) => (
+          <CommentBlock key={c.id} comment={c} replies={repliesOf(c.id)} onReply={reply} />
         ))}
         <form onSubmit={submitComment} className="chat-input-row" style={{ marginTop: 8 }}>
           <input
@@ -144,6 +213,23 @@ export default function Golpo() {
   const [body, setBody] = useState('');
   const [visibility, setVisibility] = useState('batch');
   const [posting, setPosting] = useState(false);
+  const [image, setImage] = useState(null); // uploaded file record
+  const [uploading, setUploading] = useState(false);
+
+  async function pickImage(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    try {
+      setImage(await api.upload(file));
+    } catch (err) {
+      setError(err);
+    } finally {
+      setUploading(false);
+    }
+  }
 
   async function load() {
     try {
@@ -166,8 +252,13 @@ export default function Golpo() {
     setPosting(true);
     setError(null);
     try {
-      await api.post('/api/posts', { body: body.trim(), visibility });
+      await api.post('/api/posts', {
+        body: body.trim(),
+        visibility,
+        image_file_id: image ? image.id : undefined,
+      });
       setBody('');
+      setImage(null);
       await load();
     } catch (err) {
       setError(err);
@@ -209,6 +300,14 @@ export default function Golpo() {
             style={{ flex: 1 }}
           />
         </div>
+        {image && (
+          <div style={{ marginTop: 10 }}>
+            <img className="post-image" src={fileSrc(image.src)} alt="" />
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => setImage(null)}>
+              Remove image
+            </button>
+          </div>
+        )}
         <div className="spread" style={{ marginTop: 10 }}>
           <div className="pills">
             {VISIBILITIES.map((v) => (
@@ -221,6 +320,10 @@ export default function Golpo() {
                 {v.label}
               </button>
             ))}
+            <label className="pill" style={{ cursor: 'pointer' }}>
+              🖼 {uploading ? 'Uploading…' : 'Image'}
+              <input type="file" accept="image/*" hidden onChange={pickImage} />
+            </label>
           </div>
           <div className="flex">
             <span className="char-count">{body.length}/1000</span>
